@@ -1,276 +1,243 @@
-<!DOCTYPE html>
-<html lang="th">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Reminder App</title>
+
+import streamlit as st
+import json
+import os
+from datetime import date, time, datetime
+
+# ตั้งค่าหน้าเว็บ
+st.set_page_config(
+    page_title="Reminder App",
+    page_icon="🌷",
+    layout="centered"
+)
+
+# ตกแต่งเว็บไซต์
+st.markdown("""
 <style>
-body {
-  font-family: Tahoma, sans-serif;
-  background: #fff4f8;
-  color: #59465a;
-  margin: 0;
-  padding: 20px;}
-
-.container {
-  max-width: 700px;
-  margin: auto;
+.stApp {
+    background-color: #fff4f8;
+    color: #59465a;
 }
-
 h1 {
-  text-align: center;
-  color: #d17fa5;
+    color: #d17fa5;
+    text-align: center;
 }
-
+h2, h3 {
+    color: #a66e91;
+}
+div.stButton > button {
+    background-color: #e9c5f5;
+    color: #59465a;
+    border-radius: 12px;
+    border: none;
+}
+div.stButton > button:hover {
+    background-color: #d9aeea;
+    color: #59465a;
+}
 .card {
-  background: white;
-  padding: 20px;
-  margin: 15px 0;
-  border-radius: 20px;
-  box-shadow: 0 4px 12px #e9cbd9;
-}
-
-input, select {
-  width: 100%;
-  padding: 12px;
-  margin: 7px 0;
-  border: 1px solid #e9cbd9;
-  border-radius: 10px;
-  box-sizing: border-box;
-}
-
-button {
-  padding: 10px 15px;
-  border: none;
-  border-radius: 12px;
-  background: #e9c5f5;
-  color: #59465a;
-  cursor: pointer;
-  margin: 4px;
-}
-
-button:hover {
-  background: #d9aeea;
-}
-
-.task {
-  background: #fff0f4;
-  padding: 12px;
-  margin: 10px 0;
-  border-radius: 12px;
-}
-
-.done {
-  text-decoration: line-through;
-  opacity: 0.5;
-}
-
-.stats {
-  display: flex;
-  justify-content: space-around;
-  text-align: center;
-}
-
-.stats div {
-  background: #f4eaff;
-  padding: 15px;
-  border-radius: 12px;
-  flex: 1;
-  margin: 4px;
+    background-color: white;
+    padding: 15px;
+    border-radius: 15px;
+    margin-bottom: 10px;
 }
 </style>
-</head>
+""", unsafe_allow_html=True)
 
-<body>
-<div class="container">
+# ไฟล์จัดเก็บข้อมูล
+FILE = "tasks.json"
 
-<h1>🌷 Reminder App</h1>
-<p style="text-align:center">
-ระบบเตือนความจำ ไม่พลาดทุกเรื่องสำคัญ ♡
-</p>
+def load_tasks():
+    if os.path.exists(FILE):
+        try:
+            with open(FILE, "r", encoding="utf-8") as f:
+                return json.load(f)
+        except (json.JSONDecodeError, OSError):
+            return []
+    return []
 
-<div class="card">
-<h2>👤 ระบุชื่อผู้ใช้งาน</h2>
-<input id="username" placeholder="ชื่อผู้ใช้งาน">
+def save_tasks():
+    with open(FILE, "w", encoding="utf-8") as f:
+        json.dump(st.session_state.tasks, f,
+                  ensure_ascii=False, indent=4)
 
-<select id="group">
-<option>นักเรียน</option>
-<option>วัยทำงาน</option>
-<option>แม่บ้าน</option>
-<option>ผู้สูงอายุ</option>
-<option>อื่น ๆ</option>
-</select>
+if "tasks" not in st.session_state:
+    st.session_state.tasks = load_tasks()
 
-<button onclick="saveUser()">บันทึกข้อมูล</button>
-<p id="userInfo"></p>
-</div>
+if "username" not in st.session_state:
+    st.session_state.username = ""
 
-<div class="card">
-<h2>📝 เพิ่มรายการเตือนความจำ</h2>
+# หัวข้อเว็บไซต์
+st.title("🌷 Reminder App")
+st.markdown(
+    "<center>ระบบเตือนความจำ ไม่พลาดทุกเรื่องสำคัญ ♡</center>",
+    unsafe_allow_html=True
+)
 
-<input id="title" placeholder="สิ่งที่ต้องทำ">
+st.divider()
 
-<input id="date" type="date">
+# 1. ระบุชื่อผู้ใช้งาน
+st.header("👤 ระบุชื่อผู้ใช้งาน")
 
-<input id="time" type="time">
+with st.form("user_form"):
+    username = st.text_input(
+        "ชื่อผู้ใช้งาน",
+        value=st.session_state.username
+    )
 
-<button onclick="addTask()">+ เพิ่มรายการ</button>
-</div>
+    group = st.selectbox(
+        "กลุ่มผู้ใช้งาน",
+        ["นักเรียน", "วัยทำงาน", "แม่บ้าน",
+         "ผู้สูงอายุ", "อื่น ๆ"]
+    )
 
-<div class="card">
-<h2>📋 จัดการรายการงาน</h2>
-<div id="taskList"></div>
-</div>
+    save_user = st.form_submit_button("บันทึกข้อมูล")
 
-<div class="card">
-<h2>📊 สรุปผลการทำงาน</h2>
+    if save_user:
+        st.session_state.username = username
+        st.session_state.group = group
+        st.success("บันทึกข้อมูลผู้ใช้งานเรียบร้อย ♡")
 
-<div class="stats">
-<div>
-<h2 id="total">0</h2>
-ทั้งหมด
-</div>
+if st.session_state.username:
+    st.info(
+        f"ผู้ใช้งาน: {st.session_state.username} "
+        f"({st.session_state.get('group', 'นักเรียน')})"
+    )
 
-<div>
-<h2 id="completed">0</h2>
-เสร็จแล้ว
-</div>
+st.divider()
 
-<div>
-<h2 id="pending">0</h2>
-ค้างอยู่
-</div>
-</div>
-</div>
+# 2. เพิ่มรายการเตือนความจำ
+st.header("📝 เพิ่มรายการเตือนความจำ")
 
-</div>
+with st.form("task_form"):
+    title = st.text_input("สิ่งที่ต้องทำ")
+    
+    category = st.selectbox(
+        "ประเภทงาน",
+        ["การเรียน", "การทำงาน", "ส่วนตัว",
+         "ครอบครัว", "อื่น ๆ"]
+    )
 
-<script>
-let tasks = JSON.parse(
-  localStorage.getItem("tasks") || "[]"
-);
+    task_date = st.date_input(
+        "กำหนดวันที่",
+        value=date.today()
+    )
 
-function saveUser() {
-  let name = document.getElementById("username").value;
-  let group = document.getElementById("group").value;
+    task_time = st.time_input(
+        "กำหนดเวลา",
+        value=time(16, 0)
+    )
 
-  localStorage.setItem("username", name);
-  localStorage.setItem("group", group);
+    note = st.text_area("รายละเอียดเพิ่มเติม")
 
-  document.getElementById("userInfo").innerText =
-    "ผู้ใช้งาน: " + name + " (" + group + ")";
-}
+    add = st.form_submit_button("＋ เพิ่มรายการ")
 
-function addTask() {
-  let title = document.getElementById("title").value;
-  let date = document.getElementById("date").value;
-  let time = document.getElementById("time").value;
+    if add:
+        if title.strip():
+            task = {
+                "title": title,
+                "category": category,
+                "date": str(task_date),
+                "time": str(task_time),
+                "note": note,
+                "done": False
+            }
 
-  if (!title || !date || !time) {
-    alert("กรุณากรอกข้อมูลให้ครบ");
-    return;
-  }
+            st.session_state.tasks.append(task)
+            save_tasks()
+            st.success("เพิ่มรายการสำเร็จ 🌸")
+        else:
+            st.warning("กรุณากรอกสิ่งที่ต้องทำ")
 
-  tasks.push({
-    id: Date.now(),
-    title: title,
-    date: date,
-    time: time,
-    done: false
-  });
+st.divider()
 
-  saveTasks();
-  renderTasks();
+# 3. จัดการรายการงาน
+st.header("📋 จัดการรายการงาน")
 
-  document.getElementById("title").value = "";
-  document.getElementById("date").value = "";
-  document.getElementById("time").value = "";
-}
+if not st.session_state.tasks:
+    st.info("ยังไม่มีรายการเตือนความจำ")
 
-function saveTasks() {
-  localStorage.setItem("tasks", JSON.stringify(tasks));
-}
+for i, task in enumerate(st.session_state.tasks):
 
-function renderTasks() {
-  let list = document.getElementById("taskList");
-  list.innerHTML = "";
+    with st.container(border=True):
+        st.subheader(task["title"])
 
-  tasks.forEach((task) => {
-    let item = document.createElement("div");
-    item.className = "task";
+        st.write(
+            f"📅 {task['date']} | "
+            f"⏰ {task['time']}"
+        )
 
-    if (task.done) item.classList.add("done");
+        st.write(f"ประเภท: {task['category']}")
+        
+        if task["note"]:
+            st.caption(task["note"])
 
-    let text = document.createElement("span");
-    text.textContent =
-      task.title + " | " + task.date + " " + task.time;
+        if task["done"]:
+            st.success("เสร็จแล้ว ✓")
+        else:
+            st.warning("ยังไม่เสร็จ")
 
-    let complete = document.createElement("button");
-    complete.textContent = task.done ? "ยกเลิกเสร็จ" : "เสร็จแล้ว";
-    complete.onclick = () => {
-      task.done = !task.done;
-      saveTasks();
-      renderTasks();
-    };
+        col1, col2 = st.columns(2)
 
-    let edit = document.createElement("button");
-    edit.textContent = "แก้ไข";
-    edit.onclick = () => editTask(task.id);
+        with col1:
+            if st.button("เสร็จแล้ว / ยกเลิก",
+                         key=f"done_{i}"):
+                task["done"] = not task["done"]
+                save_tasks()
+                st.rerun()
 
-    let remove = document.createElement("button");
-    remove.textContent = "ลบ";
-    remove.onclick = () => {
-      if (confirm("ต้องการลบรายการนี้หรือไม่?")) {
-        tasks = tasks.filter(t => t.id !== task.id);
-        saveTasks();
-        renderTasks();
-      }
-    };
+        with col2:
+            if st.button("ลบรายการ",
+                         key=f"delete_{i}"):
+                st.session_state.tasks.pop(i)
+                save_tasks()
+                st.rerun()
 
-    item.append(text, document.createElement("br"),
-                complete, edit, remove);
-    list.appendChild(item);
-  });
+st.divider()
 
-  document.getElementById("total").innerText = tasks.length;
-  document.getElementById("completed").innerText =
-    tasks.filter(t => t.done).length;
-  document.getElementById("pending").innerText =
-    tasks.filter(t => !t.done).length;
-}
+# 4. ปฏิทินและตารางเวลา
+st.header("🗓️ ปฏิทินและตารางเวลา")
 
-function editTask(id) {
-  let task = tasks.find(t => t.id === id);
-  let newTitle = prompt("แก้ไขรายการ", task.title);
+calendar_date = st.date_input(
+    "เลือกวันที่ต้องการตรวจสอบ",
+    value=date.today(),
+    key="calendar_date"
+)
 
-  if (newTitle !== null && newTitle.trim()) {
-    task.title = newTitle.trim();
-    saveTasks();
-    renderTasks();
-  }
-}
+day_tasks = [
+    t for t in st.session_state.tasks
+    if t["date"] == str(calendar_date)
+]
 
-function checkReminder() {
-  let now = new Date();
+if day_tasks:
+    for task in sorted(day_tasks,
+                       key=lambda x: x["time"]):
+        st.write(
+            f"⏰ {task['time']} - {task['title']}"
+        )
+else:
+    st.info("ไม่มีรายการในวันที่เลือก")
 
-  tasks.forEach(task => {
-    let due = new Date(task.date + "T" + task.time);
+st.divider()
 
-    if (!task.done &&
-        Math.abs(now - due) < 15000 &&
-        !task.notified) {
+# 5. สรุปผลการทำงาน
+st.header("📊 สรุปผลการทำงาน")
 
-      alert("🔔 ถึงเวลาแล้ว: " + task.title);
-      task.notified = true;
-      saveTasks();
-    }
-  });
-}
+total = len(st.session_state.tasks)
 
-setInterval(checkReminder, 10000);
+completed = sum(
+    1 for t in st.session_state.tasks if t["done"]
+)
 
-renderTasks();
+pending = total - completed
 
-</script>
-</body>
-</html>
+col1, col2, col3 = st.columns(3)
+
+col1.metric("ทั้งหมด", total)
+col2.metric("เสร็จแล้ว", completed)
+col3.metric("ค้างอยู่", pending)
+
+if total > 0:
+    st.progress(completed / total)
+
+st.caption("🌷 Reminder App — จัดการทุกเรื่องสำคัญ")
