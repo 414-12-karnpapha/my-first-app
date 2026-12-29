@@ -470,3 +470,97 @@ elif menu == "จัดการรายการงาน":
                         st.rerun()
                     else:
                         st.warning("กรุณากรอกชื่อรายการ")
+                        
+# ---------------- NOTIFICATION SETTINGS ----------------
+import streamlit.components.v1 as components
+
+st.header("🔔 ตั้งค่าการแจ้งเตือน")
+
+if "notification_enabled" not in st.session_state:
+    st.session_state.notification_enabled = False
+
+if st.button("🔔 เปิดใช้งานการแจ้งเตือน"):
+    st.session_state.notification_enabled = True
+    st.success("เปิดระบบตรวจสอบการแจ้งเตือนแล้ว")
+
+if st.session_state.notification_enabled:
+    st.success("🟢 ระบบแจ้งเตือนกำลังทำงาน")
+else:
+    st.info("⚪ กรุณาเปิดใช้งานการแจ้งเตือน")
+
+# ---------------- REMINDER SYSTEM ----------------
+
+if "notified_tasks" not in st.session_state:
+    st.session_state.notified_tasks = set()
+
+@st.fragment(run_every="15s")
+def reminder_checker():
+
+    if not st.session_state.get("notification_enabled", False):
+        return
+
+    now = datetime.now()
+
+    for task in all_tasks:
+
+        if task["owner"] != st.session_state.user:
+            continue
+
+        if task["done"]:
+            continue
+
+        due = datetime.strptime(
+            task["date"] + " " + task["time"],
+            "%Y-%m-%d %H:%M:%S"
+        ) if len(task["time"]) == 8 else datetime.strptime(
+            task["date"] + " " + task["time"],
+            "%Y-%m-%d %H:%M"
+        )
+
+        task_id = task["owner"] + "_" + task["title"] + "_" + task["date"] + "_" + task["time"]
+
+        if now >= due and task_id not in st.session_state.notified_tasks:
+
+            st.session_state.notified_tasks.add(task_id)
+
+            st.toast(
+                "🔔 ถึงเวลาแล้ว: " + task["title"],
+                icon="⏰"
+            )
+
+            st.warning(
+                f"🔔 แจ้งเตือน!\n\n"
+                f"รายการ: {task['title']}\n\n"
+                f"เวลา: {task['time']}"
+            )
+
+            # เสียงแจ้งเตือน
+            components.html("""
+            <script>
+            try {
+                const audioContext = new
+                    (window.AudioContext || window.webkitAudioContext)();
+
+                const oscillator = audioContext.createOscillator();
+                const gain = audioContext.createGain();
+
+                oscillator.connect(gain);
+                gain.connect(audioContext.destination);
+
+                oscillator.frequency.value = 880;
+                gain.gain.value = 0.2;
+
+                oscillator.start();
+
+                setTimeout(() => {
+                    oscillator.stop();
+                    audioContext.close();
+                }, 700);
+            } catch(e) {
+                console.log("Audio unavailable");
+            }
+            </script>
+            """, height=0)
+
+reminder_checker()
+
