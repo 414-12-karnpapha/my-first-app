@@ -2,242 +2,471 @@
 import streamlit as st
 import json
 import os
-from datetime import date, time, datetime
+import hashlib
+import secrets
+import calendar
+from datetime import date, datetime
 
-# ตั้งค่าหน้าเว็บ
+# ---------------- CONFIG ----------------
 st.set_page_config(
     page_title="Reminder App",
     page_icon="🌷",
-    layout="centered"
+    layout="wide"
 )
 
-# ตกแต่งเว็บไซต์
+USER_FILE = "users.json"
+TASK_FILE = "tasks.json"
+
+# ---------------- STYLE ----------------
 st.markdown("""
 <style>
 .stApp {
-    background-color: #fff4f8;
+    background: #fff5f8;
     color: #59465a;
 }
-h1 {
-    color: #d17fa5;
-    text-align: center;
-}
-h2, h3 {
-    color: #a66e91;
-}
+h1 {color:#d17fa5;}
+h2, h3 {color:#a66e91;}
 div.stButton > button {
-    background-color: #e9c5f5;
-    color: #59465a;
-    border-radius: 12px;
-    border: none;
+    background:#e9c5f5;
+    color:#59465a;
+    border-radius:12px;
+    border:0;
 }
 div.stButton > button:hover {
-    background-color: #d9aeea;
-    color: #59465a;
+    background:#f5cddd;
+    color:#59465a;
 }
-.card {
-    background-color: white;
-    padding: 15px;
-    border-radius: 15px;
-    margin-bottom: 10px;
+[data-testid="stMetric"] {
+    background:#ffffff;
+    padding:15px;
+    border-radius:15px;
 }
 </style>
 """, unsafe_allow_html=True)
 
-# ไฟล์จัดเก็บข้อมูล
-FILE = "tasks.json"
-
-def load_tasks():
-    if os.path.exists(FILE):
+# ---------------- DATA ----------------
+def read_json(filename, default):
+    if os.path.exists(filename):
         try:
-            with open(FILE, "r", encoding="utf-8") as f:
+            with open(filename, "r", encoding="utf-8") as f:
                 return json.load(f)
         except (json.JSONDecodeError, OSError):
-            return []
-    return []
+            return default
+    return default
 
-def save_tasks():
-    with open(FILE, "w", encoding="utf-8") as f:
-        json.dump(st.session_state.tasks, f,
-                  ensure_ascii=False, indent=4)
+def save_json(filename, data):
+    with open(filename, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=4)
 
-if "tasks" not in st.session_state:
-    st.session_state.tasks = load_tasks()
+users = read_json(USER_FILE, {})
+all_tasks = read_json(TASK_FILE, [])
 
-if "username" not in st.session_state:
-    st.session_state.username = ""
+# ---------------- PASSWORD ----------------
+def hash_password(password, salt=None):
+    if salt is None:
+        salt = secrets.token_hex(16)
 
-# หัวข้อเว็บไซต์
-st.title("🌷 Reminder App")
-st.markdown(
-    "<center>ระบบเตือนความจำ ไม่พลาดทุกเรื่องสำคัญ ♡</center>",
-    unsafe_allow_html=True
-)
+    hashed = hashlib.pbkdf2_hmac(
+        "sha256",
+        password.encode(),
+        salt.encode(),
+        200000
+    ).hex()
 
-st.divider()
+    return salt, hashed
 
-# 1. ระบุชื่อผู้ใช้งาน
-st.header("👤 ระบุชื่อผู้ใช้งาน")
+def check_password(password, salt, saved_hash):
+    _, hashed = hash_password(password, salt)
+    return secrets.compare_digest(hashed, saved_hash)
 
-with st.form("user_form"):
-    username = st.text_input(
-        "ชื่อผู้ใช้งาน",
-        value=st.session_state.username
+# ---------------- SESSION ----------------
+if "user" not in st.session_state:
+    st.session_state.user = None
+
+if "selected_date" not in st.session_state:
+    st.session_state.selected_date = date.today()
+
+if "month" not in st.session_state:
+    st.session_state.month = date.today().month
+
+if "year" not in st.session_state:
+    st.session_state.year = date.today().year
+
+# ---------------- LOGIN ----------------
+def register():
+    username = st.session_state.reg_user.strip()
+    password = st.session_state.reg_pass
+    group = st.session_state.reg_group
+
+    if not username or not password:
+        st.error("กรุณากรอกข้อมูลให้ครบ")
+    elif len(password) < 6:
+        st.error("รหัสผ่านต้องมีอย่างน้อย 6 ตัวอักษร")
+    elif username in users:
+        st.error("ชื่อผู้ใช้นี้มีอยู่แล้ว")
+    else:
+        salt, hashed = hash_password(password)
+
+        users[username] = {
+            "salt": salt,
+            "password": hashed,
+            "group": group
+        }
+
+        save_json(USER_FILE, users)
+        st.success("สมัครสมาชิกสำเร็จ สามารถเข้าสู่ระบบได้แล้ว")
+
+def login():
+    username = st.session_state.login_user.strip()
+    password = st.session_state.login_pass
+
+    account = users.get(username)
+
+    if account and check_password(
+        password,
+        account["salt"],
+        account["password"]
+    ):
+        st.session_state.user = username
+        st.rerun()
+    else:
+        st.error("ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง")
+
+if not st.session_state.user:
+
+    st.markdown("<h1 style='text-align:center'>🌷 Reminder App</h1>",
+                unsafe_allow_html=True)
+    st.markdown("<p style='text-align:center'>ระบบเตือนความจำ ♡</p>",
+                unsafe_allow_html=True)
+
+    login_tab, register_tab = st.tabs(
+        ["🔐 เข้าสู่ระบบ", "📝 สมัครสมาชิก"]
     )
 
-    group = st.selectbox(
-        "กลุ่มผู้ใช้งาน",
-        ["นักเรียน", "วัยทำงาน", "แม่บ้าน",
-         "ผู้สูงอายุ", "อื่น ๆ"]
-    )
+    with login_tab:
+        st.subheader("ยินดีต้อนรับกลับมา")
+        st.text_input("ชื่อผู้ใช้งาน", key="login_user")
+        st.text_input("รหัสผ่าน", type="password", key="login_pass")
+        st.button("เข้าสู่ระบบ", on_click=login, use_container_width=True)
 
-    save_user = st.form_submit_button("บันทึกข้อมูล")
-
-    if save_user:
-        st.session_state.username = username
-        st.session_state.group = group
-        st.success("บันทึกข้อมูลผู้ใช้งานเรียบร้อย ♡")
-
-if st.session_state.username:
-    st.info(
-        f"ผู้ใช้งาน: {st.session_state.username} "
-        f"({st.session_state.get('group', 'นักเรียน')})"
-    )
-
-st.divider()
-
-# 2. เพิ่มรายการเตือนความจำ
-st.header("📝 เพิ่มรายการเตือนความจำ")
-
-with st.form("task_form"):
-    title = st.text_input("สิ่งที่ต้องทำ")
-    
-    category = st.selectbox(
-        "ประเภทงาน",
-        ["การเรียน", "การทำงาน", "ส่วนตัว",
-         "ครอบครัว", "อื่น ๆ"]
-    )
-
-    task_date = st.date_input(
-        "กำหนดวันที่",
-        value=date.today()
-    )
-
-    task_time = st.time_input(
-        "กำหนดเวลา",
-        value=time(16, 0)
-    )
-
-    note = st.text_area("รายละเอียดเพิ่มเติม")
-
-    add = st.form_submit_button("＋ เพิ่มรายการ")
-
-    if add:
-        if title.strip():
-            task = {
-                "title": title,
-                "category": category,
-                "date": str(task_date),
-                "time": str(task_time),
-                "note": note,
-                "done": False
-            }
-
-            st.session_state.tasks.append(task)
-            save_tasks()
-            st.success("เพิ่มรายการสำเร็จ 🌸")
-        else:
-            st.warning("กรุณากรอกสิ่งที่ต้องทำ")
-
-st.divider()
-
-# 3. จัดการรายการงาน
-st.header("📋 จัดการรายการงาน")
-
-if not st.session_state.tasks:
-    st.info("ยังไม่มีรายการเตือนความจำ")
-
-for i, task in enumerate(st.session_state.tasks):
-
-    with st.container(border=True):
-        st.subheader(task["title"])
-
-        st.write(
-            f"📅 {task['date']} | "
-            f"⏰ {task['time']}"
+    with register_tab:
+        st.subheader("สร้างบัญชีใหม่")
+        st.text_input("ตั้งชื่อผู้ใช้งาน", key="reg_user")
+        st.text_input("ตั้งรหัสผ่าน", type="password", key="reg_pass")
+        st.selectbox(
+            "กลุ่มผู้ใช้งาน",
+            ["นักเรียน", "วัยทำงาน", "แม่บ้าน", "ผู้สูงอายุ", "อื่น ๆ"],
+            key="reg_group"
         )
+        st.button("สมัครสมาชิก", on_click=register,
+                  use_container_width=True)
 
-        st.write(f"ประเภท: {task['category']}")
-        
-        if task["note"]:
-            st.caption(task["note"])
+    st.stop()
 
-        if task["done"]:
-            st.success("เสร็จแล้ว ✓")
-        else:
-            st.warning("ยังไม่เสร็จ")
+# ---------------- USER DATA ----------------
+username = st.session_state.user
+group = users[username]["group"]
 
-        col1, col2 = st.columns(2)
-
-        with col1:
-            if st.button("เสร็จแล้ว / ยกเลิก",
-                         key=f"done_{i}"):
-                task["done"] = not task["done"]
-                save_tasks()
-                st.rerun()
-
-        with col2:
-            if st.button("ลบรายการ",
-                         key=f"delete_{i}"):
-                st.session_state.tasks.pop(i)
-                save_tasks()
-                st.rerun()
-
-st.divider()
-
-# 4. ปฏิทินและตารางเวลา
-st.header("🗓️ ปฏิทินและตารางเวลา")
-
-calendar_date = st.date_input(
-    "เลือกวันที่ต้องการตรวจสอบ",
-    value=date.today(),
-    key="calendar_date"
-)
-
-day_tasks = [
-    t for t in st.session_state.tasks
-    if t["date"] == str(calendar_date)
+my_tasks = [
+    task for task in all_tasks
+    if task["owner"] == username
 ]
 
-if day_tasks:
-    for task in sorted(day_tasks,
-                       key=lambda x: x["time"]):
-        st.write(
-            f"⏰ {task['time']} - {task['title']}"
-        )
-else:
-    st.info("ไม่มีรายการในวันที่เลือก")
+def save_my_tasks():
+    global all_tasks
+
+    others = [
+        task for task in all_tasks
+        if task["owner"] != username
+    ]
+
+    all_tasks = others + my_tasks
+    save_json(TASK_FILE, all_tasks)
+
+# ---------------- HEADER ----------------
+st.title("🌷 Reminder App")
+
+st.write(
+    f"สวัสดี {username} ♡ | กลุ่มผู้ใช้งาน: {group}"
+)
+
+if st.button("ออกจากระบบ"):
+    st.session_state.user = None
+    st.rerun()
 
 st.divider()
 
-# 5. สรุปผลการทำงาน
-st.header("📊 สรุปผลการทำงาน")
-
-total = len(st.session_state.tasks)
-
-completed = sum(
-    1 for t in st.session_state.tasks if t["done"]
+# ---------------- MENU ----------------
+menu = st.sidebar.radio(
+    "🌸 เมนูหลัก",
+    [
+        "หน้าหลัก",
+        "เพิ่มรายการเตือนความจำ",
+        "ปฏิทิน",
+        "จัดการรายการงาน"
+    ]
 )
 
-pending = total - completed
+# ---------------- DASHBOARD ----------------
+if menu == "หน้าหลัก":
 
-col1, col2, col3 = st.columns(3)
+    st.header("🏡 ภาพรวมของฉัน")
 
-col1.metric("ทั้งหมด", total)
-col2.metric("เสร็จแล้ว", completed)
-col3.metric("ค้างอยู่", pending)
+    total = len(my_tasks)
+    completed = sum(t["done"] for t in my_tasks)
+    pending = total - completed
 
-if total > 0:
-    st.progress(completed / total)
+    c1, c2, c3 = st.columns(3)
 
-st.caption("🌷 Reminder App — จัดการทุกเรื่องสำคัญ")
+    c1.metric("📋 ทั้งหมด", total)
+    c2.metric("🌱 เสร็จแล้ว", completed)
+    c3.metric("⏳ ค้างอยู่", pending)
+
+    st.subheader("📌 รายการที่กำลังจะมาถึง")
+
+    upcoming = sorted(
+        [t for t in my_tasks if not t["done"]],
+        key=lambda t: (t["date"], t["time"])
+    )
+
+    if upcoming:
+        for task in upcoming:
+            st.info(
+                f"📅 {task['date']} | ⏰ {task['time']}\n\n"
+                f"**{task['title']}**"
+            )
+    else:
+        st.success("ไม่มีงานค้างอยู่ 🎉")
+
+# ---------------- ADD TASK ----------------
+elif menu == "เพิ่มรายการเตือนความจำ":
+
+    st.header("📝 เพิ่มรายการเตือนความจำ")
+
+    with st.form("add_task"):
+
+        title = st.text_input("สิ่งที่ต้องทำ")
+
+        category = st.selectbox(
+            "ประเภทงาน",
+            ["การเรียน", "การทำงาน", "ส่วนตัว",
+             "ครอบครัว", "อื่น ๆ"]
+        )
+
+        task_date = st.date_input(
+            "เลือกวันที่",
+            value=date.today()
+        )
+
+        task_time = st.time_input("เลือกเวลา")
+
+        note = st.text_area("รายละเอียดเพิ่มเติม")
+
+        submit = st.form_submit_button("＋ บันทึกรายการ")
+
+        if submit:
+            if title.strip():
+
+                my_tasks.append({
+                    "owner": username,
+                    "title": title.strip(),
+                    "category": category,
+                    "date": str(task_date),
+                    "time": str(task_time),
+                    "note": note,
+                    "done": False
+                })
+
+                save_my_tasks()
+                st.success("เพิ่มรายการสำเร็จ 🌷")
+            else:
+                st.warning("กรุณากรอกชื่อรายการ")
+
+# ---------------- CALENDAR ----------------
+elif menu == "ปฏิทิน":
+
+    st.header("🗓️ ปฏิทินเตือนความจำ")
+
+    col1, col2, col3 = st.columns([1, 3, 1])
+
+    with col1:
+        if st.button("◀ เดือนก่อน"):
+            if st.session_state.month == 1:
+                st.session_state.month = 12
+                st.session_state.year -= 1
+            else:
+                st.session_state.month -= 1
+            st.rerun()
+
+    with col2:
+        st.markdown(
+            f"<h3 style='text-align:center'>"
+            f"{calendar.month_name[st.session_state.month]} "
+            f"{st.session_state.year + 543}"
+            f"</h3>",
+            unsafe_allow_html=True
+        )
+
+    with col3:
+        if st.button("เดือนถัดไป ▶"):
+            if st.session_state.month == 12:
+                st.session_state.month = 1
+                st.session_state.year += 1
+            else:
+                st.session_state.month += 1
+            st.rerun()
+
+    cal = calendar.monthcalendar(
+        st.session_state.year,
+        st.session_state.month
+    )
+
+    weekdays = ["อา.", "จ.", "อ.", "พ.", "พฤ.", "ศ.", "ส."]
+    cols = st.columns(7)
+
+    for col, day_name in zip(cols, weekdays):
+        col.markdown(f"**{day_name}**")
+
+    for week in cal:
+        cols = st.columns(7)
+
+        for col, day in zip(cols, week):
+
+            if day == 0:
+                col.write(" ")
+                continue
+
+            selected = date(
+                st.session_state.year,
+                st.session_state.month,
+                day
+            )
+
+            day_tasks = [
+                t for t in my_tasks
+                if t["date"] == str(selected)
+            ]
+
+            label = str(day)
+
+            if day_tasks:
+                label += f" 🌸{len(day_tasks)}"
+
+            if col.button(label, key=f"day_{selected}"):
+                st.session_state.selected_date = selected
+
+    st.divider()
+
+    selected = st.session_state.selected_date
+
+    st.subheader(
+        f"📅 รายการวันที่ {selected.strftime('%d/%m/%Y')}"
+    )
+
+    selected_tasks = [
+        t for t in my_tasks
+        if t["date"] == str(selected)
+    ]
+
+    if selected_tasks:
+        for task in sorted(selected_tasks, key=lambda t: t["time"]):
+            status = "✅" if task["done"] else "⏳"
+            st.write(
+                f"{status} {task['time']} | {task['title']}"
+            )
+    else:
+        st.info("ไม่มีรายการในวันนี้")
+
+# ---------------- MANAGE TASKS ----------------
+elif menu == "จัดการรายการงาน":
+
+    st.header("📋 จัดการรายการงาน")
+
+    filter_status = st.selectbox(
+        "กรองรายการ",
+        ["ทั้งหมด", "ยังไม่เสร็จ", "เสร็จแล้ว"]
+    )
+
+    for i, task in enumerate(my_tasks):
+
+        if filter_status == "ยังไม่เสร็จ" and task["done"]:
+            continue
+
+        if filter_status == "เสร็จแล้ว" and not task["done"]:
+            continue
+
+        with st.container(border=True):
+
+            st.subheader(task["title"])
+
+            st.write(
+                f"📅 {task['date']} | ⏰ {task['time']}"
+            )
+
+            st.caption(
+                f"ประเภท: {task['category']} | "
+                f"{task['note']}"
+            )
+
+            col1, col2, col3 = st.columns(3)
+
+            with col1:
+                if st.button("✓ เสร็จแล้ว", key=f"done_{i}"):
+                    my_tasks[i]["done"] = not my_tasks[i]["done"]
+                    save_my_tasks()
+                    st.rerun()
+
+            with col2:
+                if st.button("✏️ แก้ไข", key=f"edit_{i}"):
+                    st.session_state.edit_index = i
+
+            with col3:
+                if st.button("🗑️ ลบ", key=f"delete_{i}"):
+                    my_tasks.pop(i)
+                    save_my_tasks()
+                    st.rerun()
+
+    if "edit_index" in st.session_state:
+        i = st.session_state.edit_index
+
+        if i < len(my_tasks):
+            task = my_tasks[i]
+
+            st.subheader("✏️ แก้ไขรายการ")
+
+            with st.form("edit_task"):
+                new_title = st.text_input(
+                    "ชื่อรายการ", value=task["title"]
+                )
+                new_date = st.date_input(
+                    "วันที่",
+                    value=date.fromisoformat(task["date"])
+                )
+                new_time = st.time_input(
+                    "เวลา",
+                    value=datetime.strptime(
+                        task["time"], "%H:%M:%S"
+                    ).time() if len(task["time"]) == 8
+                    else datetime.strptime(
+                        task["time"], "%H:%M"
+                    ).time()
+                )
+                new_note = st.text_area(
+                    "รายละเอียด", value=task["note"]
+                )
+
+                update = st.form_submit_button("บันทึกการแก้ไข")
+
+                if update:
+                    if new_title.strip():
+                        task["title"] = new_title.strip()
+                        task["date"] = str(new_date)
+                        task["time"] = str(new_time)
+                        task["note"] = new_note
+
+                        save_my_tasks()
+                        del st.session_state.edit_index
+                        st.success("แก้ไขสำเร็จ")
+                        st.rerun()
+                    else:
+                        st.warning("กรุณากรอกชื่อรายการ")
